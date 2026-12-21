@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<!--
+  AI CITY LAB 만들기 틀 2: 점수형 「캠퍼스 주차 자리 추천」
+  - 사용자가 알고 싶은 것: "어디가 제일 나을까?"
+  - 판단 방식(점수형): 자리 점수 = (100 − 예상 혼잡률) − 걷는 시간 × 3
+      후보마다 점수를 매기고 점수가 높은 순서로 줄 세워 1등을 이유와 함께 추천한다.
+  - 화면 3개: ① 언제·어디로 → ② 추천 순위와 이유 → ③ 후보 한 곳의 자세한 정보
+  - 우리 주제로 바꿀 곳: 아래 <script>의 "1. 예시 데이터"와 "2. 판단 기준"
+  - 시연할 때: 주소 끝에 ?slot=morning&to=health 를 붙이면 그 조건으로 연다.
+  - 주차장, 칸 수, 혼잡률, 걷는 시간은 모두 가상으로 만든 예시 데이터다.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>캠퍼스 주차 자리 추천</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  /* ===== 꾸미기(CSS): 색은 여기 한곳에서 바꾼다 ===== */
+  :root {
+    --ink: #141B2D;  --ink2: #4B5468;  --ink3: #8B93A3;
+    --line: #DFE3EC; --bg: #EFF1F6;   --card: #FFFFFF;
+    --brand: #1F4FB8; --brand-dark: #16306E; --accent: #FFD24A;
+    --good: #12865A; --good-soft: #E0F3E9;   /* 여유 */
+    --mid:  #B9700B; --mid-soft:  #FCEFD7;   /* 보통 */
+    --bad:  #C4363F; --bad-soft:  #FBE3E5;   /* 혼잡 */
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    font-size: 18px; line-height: 1.55; word-break: keep-all; -webkit-font-smoothing: antialiased;
+  }
+  button, select { font-family: inherit; font-size: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* 머리 띠: 주차 칸 줄무늬 */
+  .hero { position: relative; overflow: hidden; color: #FFFFFF; padding: 22px 20px 70px;
+          background: linear-gradient(160deg, var(--brand-dark) 0%, var(--brand) 100%); }
+  .hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 54px; opacity: .22;
+          background: repeating-linear-gradient(90deg, #FFFFFF 0 3px, transparent 3px 64px); }
+  .hero-in { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; }
+  .top { display: flex; gap: 14px; align-items: center; }
+  .logo { width: 52px; height: 52px; border-radius: 14px; background: #FFFFFF; color: var(--brand);
+          display: grid; place-items: center; flex: none; font-size: 32px; font-weight: 900; letter-spacing: -0.04em; }
+  h1 { margin: 0; font-size: 25px; line-height: 1.25; letter-spacing: -0.03em; font-weight: 850; }
+  .hero p { margin: 4px 0 0; font-size: 15.5px; color: #C9D6F2; }
+  .ex { display: inline-block; margin-left: 4px; font-size: 13px; font-weight: 800; color: #2D2300;
+        background: var(--accent); border-radius: 999px; padding: 1px 9px; vertical-align: 1px; }
+  .steps { display: flex; gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; }
+  .steps li { flex: 1; font-size: 14px; font-weight: 700; color: #B3C3E8; background: rgba(255,255,255,.09);
+              border-radius: 10px; padding: 7px 8px; text-align: center; }
+  .steps li b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+                background: rgba(255,255,255,.16); font-size: 12px; margin-right: 5px; }
+  .steps li.now { background: #FFFFFF; color: var(--brand-dark); }
+  .steps li.now b { background: var(--brand); color: #FFFFFF; }
+  .steps li.done { color: #FFFFFF; }
+
+  /* 본문 */
+  .app { position: relative; max-width: 560px; margin: -48px auto 0; padding: 0 16px 24px; }
+  .card { background: var(--card); border-radius: 24px; padding: 22px 20px;
+          box-shadow: 0 1px 0 rgba(20,27,45,.04), 0 12px 28px rgba(20,27,45,.08); }
+  .stack > * + * { margin-top: 14px; }
+  h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: -0.02em; }
+  h3 { margin: 0 0 10px; font-size: 17px; color: var(--ink2); }
+  .label { display: block; font-size: 15px; font-weight: 800; color: var(--ink2); margin: 18px 0 8px; }
+  .label:first-of-type { margin-top: 0; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .seg button { border: 2px solid var(--line); background: #FFFFFF; border-radius: 16px; padding: 12px 6px; text-align: center; }
+  .seg button b { display: block; font-size: 19px; }
+  .seg button small { display: block; font-size: 13.5px; color: var(--ink3); font-weight: 600; }
+  .seg button.on { border-color: var(--brand); background: #EAF0FD; color: var(--brand-dark); }
+  .seg button.on small { color: var(--brand); }
+  .primary { width: 100%; margin-top: 22px; border: 0; border-radius: 18px; padding: 18px;
+             background: var(--brand); color: #FFFFFF; font-size: 21px; font-weight: 850;
+             box-shadow: 0 8px 18px rgba(31,79,184,.28); }
+  .ghost { border: 2px solid var(--line); background: #FFFFFF; border-radius: 16px; padding: 14px; font-weight: 800; }
+  .wide { width: 100%; display: block; }
+
+  /* 추천 이유 */
+  .reason { border-radius: 24px; padding: 20px 20px 18px; color: #FFFFFF;
+            background: linear-gradient(150deg, #17905F, #0E6B46); box-shadow: 0 14px 30px rgba(20,27,45,.15); }
+  .reason small { font-size: 14px; font-weight: 800; opacity: .85; }
+  .reason b { display: block; font-size: 27px; letter-spacing: -0.03em; margin-top: 2px; }
+  .reason p { margin: 8px 0 0; font-size: 18px; font-weight: 600; line-height: 1.5; }
+  .reason button { margin-top: 14px; border: 0; border-radius: 12px; padding: 9px 14px; background: rgba(255,255,255,.18);
+                   color: #FFFFFF; font-weight: 800; font-size: 16px; display: inline-flex; gap: 6px; align-items: center; }
+  .reason svg { width: 18px; height: 18px; }
+
+  /* 순위 목록 */
+  .lot { display: block; border: 2px solid transparent; background: var(--card);
+         border-radius: 20px; padding: 16px 16px 14px; box-shadow: 0 6px 18px rgba(20,27,45,.06); }
+  .lot + .lot { margin-top: 10px; }
+  .lot.best { border-color: var(--good); }
+  .lot-top { display: flex; align-items: center; gap: 10px; }
+  .rank { width: 32px; height: 32px; border-radius: 10px; background: var(--bg); display: grid; place-items: center;
+          font-weight: 900; font-size: 16px; flex: none; }
+  .lot.best .rank { background: var(--good); color: #FFFFFF; }
+  .lot-name { font-size: 20px; font-weight: 850; letter-spacing: -0.02em; }
+  .lot-name small { font-size: 15px; font-weight: 600; color: var(--ink3); margin-left: 4px; }
+  .badge { margin-left: auto; font-size: 13.5px; font-weight: 800; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+  .badge.good { color: var(--good); background: var(--good-soft); }
+  .badge.mid { color: var(--mid); background: var(--mid-soft); }
+  .badge.bad { color: var(--bad); background: var(--bad-soft); }
+  .bar { display: grid; grid-template-columns: 1fr 52px; gap: 10px; align-items: center; margin-top: 12px; }
+  .bar span { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 5px; background: var(--brand); }
+  .lot.best .bar i { background: var(--good); }
+  .bar b { font-size: 17px; text-align: right; font-variant-numeric: tabular-nums; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 15.5px; color: var(--ink2); }
+  .more { margin-top: 12px; width: 100%; border: 0; border-radius: 12px; padding: 10px; background: var(--bg);
+          font-size: 16px; font-weight: 800; color: var(--brand); }
+
+  .rule p { margin: 0; font-size: 16.5px; }
+  .rule .eq { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--bg); font-weight: 800; }
+
+  /* 자세히 */
+  .d-head small { font-size: 14px; font-weight: 800; color: var(--ink3); }
+  .d-head h2 { margin: 2px 0 6px; }
+  .busy-row { display: grid; grid-template-columns: 64px 1fr 48px; gap: 10px; align-items: center; padding: 6px 0; font-size: 16px; }
+  .busy-row em { font-style: normal; }
+  .busy-row span { height: 14px; border-radius: 7px; background: var(--bg); overflow: hidden; }
+  .busy-row i { display: block; height: 100%; border-radius: 7px; background: var(--ink3); }
+  .busy-row.now { font-weight: 850; }
+  .busy-row.now i { background: var(--brand); }
+  .busy-row b { text-align: right; font-variant-numeric: tabular-nums; }
+  .walk-table { width: 100%; border-collapse: collapse; font-size: 16.5px; }
+  .walk-table td { padding: 9px 4px; border-bottom: 1px solid var(--line); }
+  .walk-table td:last-child { text-align: right; font-weight: 800; }
+  .walk-table tr.now td { color: var(--brand); font-weight: 850; }
+  .path { margin: 0; font-size: 17px; }
+  .alt { margin: 10px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--bg); font-size: 16.5px; }
+
+  footer { max-width: 560px; margin: 0 auto; padding: 4px 22px 30px; font-size: 13.5px; color: var(--ink3); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div class="top">
+      <span class="logo" aria-hidden="true">P</span>
+      <div>
+        <h1>캠퍼스 주차 자리 추천</h1>
+        <p>도착 시간대와 가는 건물로, 자리가 있을 주차장을 골라 드려요. <span class="ex">예시 데이터</span></p>
+      </div>
+    </div>
+    <ol class="steps" aria-label="진행 단계">
+      <li id="step1"><b>1</b>조건</li>
+      <li id="step2"><b>2</b>추천</li>
+      <li id="step3"><b>3</b>자세히</li>
+    </ol>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ===== 화면 1: 언제, 어디로 ===== -->
+  <section id="screenStart" class="card">
+    <h2>언제, 어디로 가세요?</h2>
+    <span class="label">도착 시간대</span>
+    <div id="slotButtons" class="seg"></div>
+    <span class="label">가는 건물</span>
+    <div id="buildingButtons" class="seg"></div>
+    <button id="findButton" class="primary" type="button">자리 있을 곳 추천받기</button>
+  </section>
+
+  <!-- ===== 화면 2: 추천 순위와 이유 ===== -->
+  <section id="screenResult" class="stack" hidden>
+    <div class="reason" aria-live="polite">
+      <small id="reasonSmall">추천</small>
+      <b id="reasonTitle"></b>
+      <p id="reasonText"></p>
+      <button id="listenButton" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>듣기</button>
+    </div>
+    <div id="lotList"></div>
+    <div class="card rule">
+      <h3>판단 기준</h3>
+      <p>예상 혼잡률이 낮고 걷는 시간이 짧을수록 점수가 높아요.</p>
+      <p class="eq">자리 점수 = (100 − 예상 혼잡률) − 걷는 시간 × <span id="weightText">3</span></p>
+    </div>
+    <button id="backToStart" class="ghost wide" type="button">조건 다시 고르기</button>
+  </section>
+
+  <!-- ===== 화면 3: 한 곳의 자세한 정보 ===== -->
+  <section id="screenDetail" class="stack" hidden>
+    <div class="card">
+      <div class="d-head"><small id="detailRank"></small><h2 id="detailTitle"></h2><span id="detailBadge" class="badge"></span></div>
+      <h3 style="margin-top:16px">시간대별 예상 혼잡률</h3>
+      <div id="busyRows"></div>
+    </div>
+    <div class="card">
+      <h3>건물까지 걷는 시간</h3>
+      <table class="walk-table"><tbody id="walkRows"></tbody></table>
+      <h3 style="margin-top:16px">가는 길</h3>
+      <p id="pathText" class="path"></p>
+      <p id="altText" class="alt"></p>
+    </div>
+    <button id="backToResult" class="ghost wide" type="button">추천 순위로 돌아가기</button>
+  </section>
+</div>
+<footer>주차장, 칸 수, 혼잡률, 걷는 시간은 실제가 아닌 예시 데이터예요.<br>
+판단 방식: 점수형. 후보마다 같은 식으로 점수를 매기고 가장 높은 곳을 이유와 함께 추천한다.</footer>
+
+<script>
+// =====================================================================
+// 1. 예시 데이터: 우리 주제로 바꾸는 곳 (모두 가상의 값)
+// =====================================================================
+// 시간대(도착할 때)
+let slots = [
+  { id: "morning", name: "아침", hint: "8~10시" },
+  { id: "day", name: "낮", hint: "10~16시" },
+  { id: "evening", name: "저녁", hint: "16시 이후" }
+];
+// 가는 건물
+let buildings = [
+  { id: "main", name: "본관", hint: "강의실" },
+  { id: "health", name: "보건관", hint: "실습실" },
+  { id: "library", name: "도서관", hint: "열람실" }
+];
+// 후보: 주차장마다 칸 수, 건물까지 걷는 시간(분), 시간대별 예상 혼잡률(%)
+let lots = [
+  {
+    name: "1주차장", place: "정문 앞", spaces: 120,
+    walk: { main: 2, health: 6, library: 4 },
+    busy: { morning: 95, day: 70, evening: 35 },
+    path: "정문으로 들어와 바로 오른쪽이에요. 본관이 가장 가까워요."
+  },
+  {
+    name: "2주차장", place: "체육관 옆", spaces: 80,
+    walk: { main: 6, health: 3, library: 7 },
+    busy: { morning: 80, day: 55, evening: 30 },
+    path: "체육관 뒤 길로 올라오면 보건관 입구가 보여요."
+  },
+  {
+    name: "3주차장", place: "기숙사 뒤", spaces: 150,
+    walk: { main: 8, health: 9, library: 5 },
+    busy: { morning: 45, day: 40, evening: 60 },
+    path: "기숙사 앞 산책로를 따라오면 도서관이 나와요."
+  },
+  {
+    name: "임시 주차장", place: "운동장 옆", spaces: 60,
+    walk: { main: 12, health: 9, library: 13 },
+    busy: { morning: 30, day: 35, evening: 20 },
+    path: "운동장 둘레길로 걸어와요. 밤에는 조명이 적어요."
+  }
+];
+
+// =====================================================================
+// 2. 판단 기준: 기준 숫자를 바꾸는 곳 (전공과 경험으로 정한다)
+// =====================================================================
+let WALK_WEIGHT = 3;  // 걷는 1분을 혼잡률 3%만큼 나쁘게 본다
+let BUSY_HIGH = 85;   // 85% 이상이면 '혼잡'
+let BUSY_MID = 60;    // 60% 이상이면 '보통', 그보다 낮으면 '여유'
+
+// =====================================================================
+// 3. 지금 상태
+// =====================================================================
+let slotId = "morning";      // 고른 시간대
+let buildingId = "health";   // 고른 건물
+let ranked = [];             // 점수 순서로 줄 세운 후보
+
+// id로 이름 찾기
+function findById(list, id) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === id) { return list[i]; }
+  }
+  return list[0];
+}
+
+// 지금 시각으로 시간대를 고른다(처음 열 때)
+function slotFromClock() {
+  let hour = new Date().getHours();
+  if (hour >= 10 && hour < 16) { return "day"; }
+  if (hour >= 16) { return "evening"; }
+  return "morning";
+}
+
+// =====================================================================
+// 4. 판단하기 (AI 판단 흉내 내기: 점수형)
+// =====================================================================
+// 후보 한 곳의 점수
+function scoreOf(lot) {
+  let busy = lot.busy[slotId];                   // 고른 시간대의 예상 혼잡률
+  let walk = lot.walk[buildingId];               // 고른 건물까지 걷는 시간
+  return (100 - busy) - walk * WALK_WEIGHT;      // 자리 점수
+}
+
+// 혼잡률을 '여유 / 보통 / 혼잡'으로 바꾼다
+function levelOf(busy) {
+  if (busy >= BUSY_HIGH) { return { text: "혼잡", cls: "bad" }; }
+  if (busy >= BUSY_MID) { return { text: "보통", cls: "mid" }; }
+  return { text: "여유", cls: "good" };
+}
+
+// 모든 후보에 점수를 매기고 점수가 높은 순서로 줄 세운다
+function rankLots() {
+  let list = [];
+  for (let i = 0; i < lots.length; i++) {
+    list.push({ lot: lots[i], score: scoreOf(lots[i]) });
+  }
+  // 점수가 높은 것이 앞으로 오게 정렬한다
+  list.sort(function (a, b) { return b.score - a.score; });
+  return list;
+}
+
+// 1등을 고른 이유를 문장으로 만든다
+function reasonFor(list) {
+  let best = list[0].lot;
+  let slot = findById(slots, slotId);
+  let building = findById(buildings, buildingId);
+  let text = slot.name + "에는 예상 혼잡률이 " + best.busy[slotId] + "%이고 " +
+             building.name + "까지 걸어서 " + best.walk[buildingId] + "분이에요.";
+  // 가장 가까운 주차장이 1등이 아니면 그 이유도 덧붙인다
+  let nearest = lots[0];
+  for (let i = 1; i < lots.length; i++) {
+    if (lots[i].walk[buildingId] < nearest.walk[buildingId]) { nearest = lots[i]; }
+  }
+  if (nearest !== best) {
+    text += " 가장 가까운 " + nearest.name + "은 " + nearest.busy[slotId] + "% 차 있을 것 같아요.";
+  }
+  return text;
+}
+
+// =====================================================================
+// 5. 화면 그리기
+// =====================================================================
+function showScreen(number) {
+  document.getElementById("screenStart").hidden = (number !== 1);
+  document.getElementById("screenResult").hidden = (number !== 2);
+  document.getElementById("screenDetail").hidden = (number !== 3);
+  for (let i = 1; i <= 3; i++) {
+    let item = document.getElementById("step" + i);
+    if (i === number) { item.className = "now"; }
+    else if (i < number) { item.className = "done"; }
+    else { item.className = ""; }
+  }
+  window.scrollTo(0, 0);
+}
+
+// 화면 1: 시간대와 건물 버튼
+function drawChoices() {
+  let slotBox = document.getElementById("slotButtons");
+  slotBox.innerHTML = "";
+  for (let i = 0; i < slots.length; i++) {
+    let b = document.createElement("button");
+    b.type = "button";
+    b.className = slots[i].id === slotId ? "on" : "";
+    b.setAttribute("aria-pressed", slots[i].id === slotId ? "true" : "false");
+    b.innerHTML = "<b>" + slots[i].name + "</b><small>" + slots[i].hint + "</small>";
+    b.setAttribute("data-id", slots[i].id);
+    b.addEventListener("click", function () { slotId = this.getAttribute("data-id"); drawChoices(); });
+    slotBox.appendChild(b);
+  }
+  let buildingBox = document.getElementById("buildingButtons");
+  buildingBox.innerHTML = "";
+  for (let i = 0; i < buildings.length; i++) {
+    let b = document.createElement("button");
+    b.type = "button";
+    b.className = buildings[i].id === buildingId ? "on" : "";
+    b.setAttribute("aria-pressed", buildings[i].id === buildingId ? "true" : "false");
+    b.innerHTML = "<b>" + buildings[i].name + "</b><small>" + buildings[i].hint + "</small>";
+    b.setAttribute("data-id", buildings[i].id);
+    b.addEventListener("click", function () { buildingId = this.getAttribute("data-id"); drawChoices(); });
+    buildingBox.appendChild(b);
+  }
+}
+
+// 화면 2: 추천 이유와 순위
+function drawResult() {
+  ranked = rankLots();
+  let best = ranked[0].lot;
+  document.getElementById("reasonSmall").textContent = findById(slots, slotId).name + " · " + findById(buildings, buildingId).name + " 기준 추천";
+  document.getElementById("reasonTitle").textContent = best.name + "(" + best.place + ")";
+  document.getElementById("reasonText").textContent = reasonFor(ranked);
+  document.getElementById("weightText").textContent = WALK_WEIGHT;
+
+  let box = document.getElementById("lotList");
+  box.innerHTML = "";
+  for (let i = 0; i < ranked.length; i++) {
+    let lot = ranked[i].lot;
+    let score = ranked[i].score;
+    let level = levelOf(lot.busy[slotId]);
+    let width = Math.max(4, Math.min(100, score));             // 막대 길이(0~100)
+    let card = document.createElement("article");
+    card.className = i === 0 ? "lot best" : "lot";
+    card.innerHTML =
+      '<div class="lot-top"><span class="rank">' + (i + 1) + '</span>' +
+      '<span class="lot-name">' + lot.name + '<small>' + lot.place + '</small></span>' +
+      '<span class="badge ' + level.cls + '">' + level.text + '</span></div>' +
+      '<div class="bar"><span><i style="width:' + width + '%"></i></span><b>' + score + '점</b></div>' +
+      '<div class="facts"><span>혼잡 ' + lot.busy[slotId] + '%</span><span>걸어서 ' + lot.walk[buildingId] + '분</span><span>' + lot.spaces + '칸</span></div>' +
+      '<button class="more" type="button" data-index="' + i + '">자세히 보기</button>';
+    box.appendChild(card);
+  }
+  // '자세히 보기' 버튼마다 그 후보의 자세한 화면을 연결한다
+  let mores = box.querySelectorAll(".more");
+  for (let i = 0; i < mores.length; i++) {
+    mores[i].addEventListener("click", function () { drawDetail(Number(this.getAttribute("data-index"))); showScreen(3); });
+  }
+}
+
+// 화면 3: 후보 한 곳의 자세한 정보
+function drawDetail(index) {
+  let lot = ranked[index].lot;
+  let level = levelOf(lot.busy[slotId]);
+  document.getElementById("detailRank").textContent = (index + 1) + "위 · " + ranked[index].score + "점";
+  document.getElementById("detailTitle").textContent = lot.name + "(" + lot.place + ")";
+  let badge = document.getElementById("detailBadge");
+  badge.className = "badge " + level.cls;
+  badge.textContent = findById(slots, slotId).name + " " + level.text;
+
+  let rows = document.getElementById("busyRows");
+  rows.innerHTML = "";
+  for (let i = 0; i < slots.length; i++) {
+    let busy = lot.busy[slots[i].id];
+    rows.innerHTML += '<div class="busy-row' + (slots[i].id === slotId ? " now" : "") + '"><em>' + slots[i].name +
+      '</em><span><i style="width:' + busy + '%"></i></span><b>' + busy + '%</b></div>';
+  }
+  let walks = document.getElementById("walkRows");
+  walks.innerHTML = "";
+  for (let i = 0; i < buildings.length; i++) {
+    walks.innerHTML += '<tr' + (buildings[i].id === buildingId ? ' class="now"' : "") + '><td>' + buildings[i].name +
+      '</td><td>' + lot.walk[buildings[i].id] + '분</td></tr>';
+  }
+  document.getElementById("pathText").textContent = lot.path;
+  let alt = ranked[index === 0 ? 1 : 0].lot;                  // 자리가 없을 때 갈 다음 후보
+  document.getElementById("altText").textContent = "자리가 없으면 " + alt.name + "(" + alt.place + ")으로 가세요. " +
+    findById(buildings, buildingId).name + "까지 걸어서 " + alt.walk[buildingId] + "분이에요.";
+}
+
+// 소리로 읽기
+function speak(text) {
+  if (!("speechSynthesis" in window)) { alert("이 브라우저는 소리로 읽기를 지원하지 않아요."); return; }
+  let voice = new SpeechSynthesisUtterance(text);
+  voice.lang = "ko-KR";
+  voice.rate = 0.95;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(voice);
+}
+
+// =====================================================================
+// 6. 버튼 연결
+// =====================================================================
+document.getElementById("findButton").addEventListener("click", function () { drawResult(); showScreen(2); });
+document.getElementById("listenButton").addEventListener("click", function () {
+  speak(document.getElementById("reasonTitle").textContent + "을 추천해요. " + document.getElementById("reasonText").textContent);
+});
+document.getElementById("backToStart").addEventListener("click", function () { showScreen(1); });
+document.getElementById("backToResult").addEventListener("click", function () { showScreen(2); });
+
+// =====================================================================
+// 7. 처음 열 때
+// =====================================================================
+let params = new URLSearchParams(location.search);    // 주소의 ?slot=morning&to=health 같은 값
+slotId = params.get("slot") || slotFromClock();
+buildingId = params.get("to") || "health";
+drawChoices();
+showScreen(1);
+</script>
+</body>
+</html>

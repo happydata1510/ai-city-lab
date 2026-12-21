@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한파 외출 도우미</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #e3f2fd;            /* 연한 하늘색 배경 */
+    color: #14213d;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    font-size: 20px;
+    line-height: 1.6;
+    word-break: keep-all;           /* 단어 중간에서 줄이 바뀌지 않게 */
+  }
+
+  /* 위쪽 남색 띠 */
+  header {
+    background: #1b2a5c;
+    color: #ffffff;
+    text-align: center;
+    padding: 36px 16px 76px;
+  }
+  header .icon { font-size: 56px; line-height: 1; }
+  h1 { margin: 12px 0 0; font-size: 34px; }
+
+  main {
+    max-width: 520px;
+    margin: -48px auto 0;           /* 카드가 남색 띠에 살짝 걸치게 */
+    padding: 0 16px 32px;
+  }
+
+  /* 흰 카드 */
+  .card {
+    background: #ffffff;
+    border-radius: 24px;
+    box-shadow: 0 8px 24px rgba(27, 42, 92, 0.15);
+    padding: 28px 22px;
+    margin-bottom: 20px;
+  }
+
+  label {
+    display: block;
+    font-size: 24px;
+    font-weight: 700;
+    margin-bottom: 12px;
+  }
+
+  .input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 40px;
+    text-align: center;
+    padding: 12px;
+    border: 3px solid #8aa4d6;
+    border-radius: 18px;
+    color: inherit;
+  }
+  .unit { font-size: 32px; font-weight: 700; }
+
+  button {
+    width: 100%;
+    margin-top: 20px;
+    min-height: 76px;
+    font: inherit;
+    font-size: 28px;
+    font-weight: 700;
+    color: #ffffff;
+    background: #1b2a5c;
+    border: none;
+    border-radius: 999px;           /* 둥근 버튼 */
+    cursor: pointer;
+  }
+  button:hover { background: #2a4085; }
+  button:active { transform: scale(0.98); }
+  input:focus-visible, button:focus-visible { outline: 4px solid #ffb703; outline-offset: 2px; }
+
+  /* 결과 안내 칸 */
+  #result {
+    text-align: center;
+    min-height: 170px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border: 4px solid transparent;
+  }
+  #resultIcon { font-size: 56px; line-height: 1.2; }
+  #resultText { margin: 8px 0 0; font-size: 30px; font-weight: 700; }
+
+  /* 결과에 따라 바뀌는 색 */
+  #result.danger  { background: #ffe8e8; border-color: #c62828; }
+  #result.caution { background: #ffedd5; border-color: #ef6c00; }
+  #result.good    { background: #e6f6e9; border-color: #2e7d32; }
+
+  /* 온도 막대: 왼쪽 -15도 ~ 오른쪽 10도 */
+  .gauge { margin-top: 20px; }
+  .marker-area { position: relative; height: 56px; }
+  #markerLabel, #markerArrow { position: absolute; white-space: nowrap; }
+  #markerLabel { top: 0; font-size: 22px; font-weight: 700; }
+  #markerArrow { bottom: 0; transform: translateX(-50%); font-size: 18px; line-height: 1; }
+  .bar {
+    height: 20px;
+    border-radius: 999px;
+    /* 빨강(-5도 이하, 40%까지), 주황(0도까지, 60%까지), 초록 */
+    background: linear-gradient(to right, #c62828 40%, #ef6c00 40% 60%, #2e7d32 60%);
+  }
+  .ticks { position: relative; height: 34px; font-size: 20px; font-weight: 700; }
+  .ticks span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; }
+
+  /* 지금 날씨 가져오기 */
+  h2 { margin: 0; font-size: 24px; }
+  .city-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .city-grid button { margin-top: 0; min-height: 64px; padding: 0 4px; font-size: 24px; }
+  #weatherStatus { margin: 14px 0 0; font-weight: 700; text-align: center; }
+  #weatherStatus:empty { display: none; }
+  #weatherInfo { margin: 8px 0 0; }
+  footer { text-align: center; font-size: 18px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="icon" aria-hidden="true">❄️</div>
+  <h1>한파 외출 도우미</h1>
+</header>
+
+<main>
+  <section class="card">
+    <h2>지금 날씨 가져오기</h2>
+    <button type="button" id="myLocationButton">📍 내 위치</button>
+    <div class="city-grid" id="cityButtons"></div>
+    <p id="weatherStatus" aria-live="polite"></p>
+  </section>
+
+  <form class="card" id="form" novalidate>
+    <label for="temp">지금 바깥 온도는 <span style="white-space: nowrap;">몇 도인가요?</span></label>
+    <div class="input-row">
+      <input type="number" id="temp" step="any" placeholder="예: -3">
+      <span class="unit">°C</span>
+    </div>
+    <button type="submit">확인</button>
+  </form>
+
+  <section class="card" id="result" aria-live="polite">
+    <div id="resultIcon" aria-hidden="true">🌡️</div>
+    <p id="resultText">온도를 입력하고<br>'확인'을 눌러 주세요</p>
+    <p id="weatherInfo" hidden></p>
+    <button type="button" id="speakButton" hidden>🔊 듣기</button>
+
+    <div class="gauge">
+      <div class="marker-area">
+        <div id="marker" hidden>
+          <span id="markerLabel"></span>
+          <span id="markerArrow" aria-hidden="true">▼</span>
+        </div>
+      </div>
+      <div class="bar" aria-hidden="true"></div>
+      <div class="ticks">
+        <span style="left: 40%;">-5°</span>
+        <span style="left: 60%;">0°</span>
+      </div>
+    </div>
+  </section>
+
+  <footer>날씨: Open-Meteo.com</footer>
+</main>
+
+<script>
+  // ===== 판단 기준 숫자와 안내 문구 (여기만 고치면 바뀝니다) =====
+  const VERY_COLD = -5;   // 이 온도 이하이면 "외출을 줄이세요"
+  const COLD = 0;         // 이 온도 이하이면 "목도리와 장갑"
+  const BAR_MIN = -15;    // 온도 막대의 왼쪽 끝
+  const BAR_MAX = 10;     // 온도 막대의 오른쪽 끝
+  const WAIT_MS = 10000;  // 날씨와 위치를 기다리는 최대 시간 (10초)
+
+  // 도시 버튼: 도시 중심의 대략적인 위도(lat)와 경도(lon)
+  const CITIES = [
+    { name: "광주", lat: 35.16, lon: 126.85 },
+    { name: "전주", lat: 35.82, lon: 127.15 },
+    { name: "목포", lat: 34.81, lon: 126.39 },
+    { name: "순천", lat: 34.95, lon: 127.49 },
+    { name: "여수", lat: 34.76, lon: 127.66 },
+    { name: "제주", lat: 33.50, lon: 126.53 }
+  ];
+
+  const WEATHER_FAIL = "날씨를 가져오지 못했어요. 도시 버튼을 누르거나 온도를 직접 입력해 주세요";
+  const LOCATION_FAIL = "위치를 알 수 없어요. 도시 버튼을 누르거나 온도를 직접 입력해 주세요";
+
+  const MESSAGES = {
+    danger:  { icon: "🏠", text: "오늘은 외출을 줄이세요" },
+    caution: { icon: "⚠️", text: "목도리와 장갑을 꼭 챙기세요" },
+    good:    { icon: "☀️", text: "가벼운 산책을 해도 좋아요" },
+    empty:   { icon: "✏️", text: "온도를 숫자로 입력해 주세요" }
+  };
+  // ============================================================
+
+  const form = document.getElementById("form");
+  const input = document.getElementById("temp");
+  const result = document.getElementById("result");
+
+  // 온도를 보고 어떤 안내를 할지 고릅니다
+  function judge(temp) {
+    if (temp <= VERY_COLD) return "danger";
+    if (temp <= COLD) return "caution";
+    return "good";
+  }
+
+  function show(type) {
+    document.getElementById("resultIcon").textContent = MESSAGES[type].icon;
+    document.getElementById("resultText").textContent = MESSAGES[type].text;
+    result.className = "card " + type;
+  }
+
+  // 온도 막대 위에 넣은 온도를 표시합니다 (temp가 null이면 숨김)
+  function showMarker(temp) {
+    const marker = document.getElementById("marker");
+    marker.hidden = temp === null;
+    if (temp === null) return;
+
+    // 막대 범위를 벗어난 온도는 화살표를 끝에 둡니다 (숫자는 그대로 표시)
+    const percent = Math.min(100, Math.max(0, (temp - BAR_MIN) / (BAR_MAX - BAR_MIN) * 100));
+    const label = document.getElementById("markerLabel");
+    label.textContent = temp + "°C";
+    label.style.left = percent + "%";
+    label.style.transform = "translateX(-" + percent + "%)";   // 글자가 카드 밖으로 안 나가게
+    document.getElementById("markerArrow").style.left = percent + "%";
+  }
+
+  // ===== '듣기' 버튼: 브라우저에 내장된 음성 기능으로 읽어 줍니다 =====
+  const speakButton = document.getElementById("speakButton");
+  const canSpeak = "speechSynthesis" in window;   // 음성 기능이 없으면 버튼을 숨깁니다
+
+  function stopSpeaking() {
+    if (canSpeak) speechSynthesis.cancel();
+  }
+
+  speakButton.addEventListener("click", function () {
+    stopSpeaking();                               // 여러 번 눌러도 겹치지 않게
+    const speech = new SpeechSynthesisUtterance(document.getElementById("resultText").textContent);
+    speech.lang = "ko-KR";                        // 한국어로 읽기
+    speech.rate = 0.9;                            // 조금 천천히
+    speechSynthesis.speak(speech);
+  });
+
+  // 결과가 정해진 뒤 마무리 (직접 입력과 날씨가 함께 씁니다)
+  function finishResult(hasValue) {
+    stopSpeaking();                                       // 이전 안내를 읽는 중이면 멈춤
+    speakButton.hidden = !canSpeak || !hasValue;          // 결과가 나왔을 때만 '듣기' 표시
+    result.style.opacity = "1";
+
+    // 작은 휴대폰에서도 결과가 보이도록: 자판을 닫고 결과 칸으로 화면을 옮깁니다
+    input.blur();
+    result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // ===== 지금 날씨 가져오기 =====
+  const weatherStatus = document.getElementById("weatherStatus");
+  const weatherInfo = document.getElementById("weatherInfo");
+  const resultText = document.getElementById("resultText");
+  const startText = resultText.innerHTML;   // 처음 안내 문구
+  let latestRequest = 0;                    // 늦게 도착한 옛 응답을 무시하기 위한 번호
+
+  // 결과 칸을 처음 상태로 되돌립니다 (다른 도시 결과를 착각하지 않게)
+  function resetResult() {
+    document.getElementById("resultIcon").textContent = "🌡️";
+    resultText.innerHTML = startText;
+    result.className = "card";
+    result.style.opacity = "1";
+    weatherInfo.hidden = true;
+    speakButton.hidden = true;
+    showMarker(null);
+    stopSpeaking();
+  }
+
+  // 새로 가져오기를 시작하고, 이번 요청의 번호를 돌려줍니다
+  function startRequest(message) {
+    input.value = "";
+    resetResult();
+    weatherStatus.textContent = message;
+    return ++latestRequest;
+  }
+
+  // 실패 안내를 보여 주고, 작은 화면에서도 끝까지 보이게 화면을 옮깁니다
+  function showFail(message) {
+    weatherStatus.textContent = message;
+    weatherStatus.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  async function loadWeather(place, lat, lon, request) {
+    const url = "https://api.open-meteo.com/v1/forecast"
+      + "?latitude=" + lat + "&longitude=" + lon
+      + "&current=temperature_2m,apparent_temperature,wind_speed_10m"
+      + "&wind_speed_unit=ms&timezone=Asia%2FSeoul";
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, WAIT_MS);
+
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error("응답 오류");
+      const now = (await response.json()).current;
+      const temp = now.temperature_2m;
+      const feels = now.apparent_temperature;
+      const wind = now.wind_speed_10m;
+      if (![temp, feels, wind].every(Number.isFinite)) throw new Error("빈 값");
+      if (request !== latestRequest) return;
+
+      weatherStatus.textContent = "";
+      show(judge(feels));                 // 체감 온도로 판단합니다
+      showMarker(feels);
+      weatherInfo.textContent = place + " 지금 · 기온 " + temp + "°C · 체감 " + feels + "°C · 바람 " + wind + "m/s";
+      weatherInfo.hidden = false;
+      finishResult(true);
+    } catch (error) {
+      if (request === latestRequest) showFail(WEATHER_FAIL);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // 도시 버튼 6개 만들기
+  CITIES.forEach(function (city) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = city.name;
+    button.addEventListener("click", function () {
+      const request = startRequest(city.name + " 날씨를 가져오는 중이에요…");
+      loadWeather(city.name, city.lat, city.lon, request);
+    });
+    document.getElementById("cityButtons").appendChild(button);
+  });
+
+  // '내 위치' 버튼: 누를 때만 위치를 묻고, 약 1km 단위로 줄여서 씁니다
+  document.getElementById("myLocationButton").addEventListener("click", function () {
+    const request = startRequest("위치를 확인하는 중이에요…");
+    function fail() {
+      if (request === latestRequest) showFail(LOCATION_FAIL);
+    }
+    if (!navigator.geolocation) return fail();
+
+    navigator.geolocation.getCurrentPosition(function (position) {
+      if (request !== latestRequest) return;
+      weatherStatus.textContent = "내 위치 날씨를 가져오는 중이에요…";
+      loadWeather("내 위치", position.coords.latitude.toFixed(2), position.coords.longitude.toFixed(2), request);
+    }, fail, { timeout: WAIT_MS, maximumAge: 300000 });
+  });
+
+  // 직접 입력을 시작하면 날씨 가져오기는 그만둡니다
+  function cancelWeather() {
+    latestRequest++;
+    weatherStatus.textContent = "";
+  }
+
+  // '확인' 버튼을 누르거나 Enter 키를 치면 실행됩니다
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();             // 화면이 새로고침되지 않게
+    cancelWeather();
+    weatherInfo.hidden = true;
+    const value = input.value.trim();
+    show(value === "" ? "empty" : judge(Number(value)));
+    showMarker(value === "" ? null : Number(value));
+    finishResult(value !== "");
+  });
+
+  // 온도를 다시 입력하면 이전 결과를 흐리게 해서 헷갈리지 않게 합니다
+  input.addEventListener("input", function () {
+    cancelWeather();
+    result.style.opacity = "0.4";
+  });
+</script>
+
+</body>
+</html>

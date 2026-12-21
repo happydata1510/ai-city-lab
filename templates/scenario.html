@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<!--
+  AI CITY LAB 만들기 틀 3: 시나리오형 「실습 준비 도우미」
+  - 사용자가 알고 싶은 것: "지금 무엇을 하면 되지?"
+  - 판단 방식(시나리오형): 두 질문의 답(실습 종류, 언제)으로 미리 만든 안내 6가지 중 하나를 고른다.
+  - 화면 3개: ① 질문 두 개 → ② 할 일 체크리스트 → ③ 할 일마다 이유와 대안
+  - 우리 주제로 바꿀 곳: 아래 <script>의 "1. 예시 데이터"(질문과 보기, 상황별 안내)
+  - 시연할 때: 주소 끝에 ?type=ward&when=night 를 붙이면 그 답으로 연다.
+  - 준비물과 안내는 수업용 예시다. 실제 준비물은 학과와 실습 기관의 안내를 따른다.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>실습 준비 도우미</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  /* ===== 꾸미기(CSS): 색은 여기 한곳에서 바꾼다 ===== */
+  :root {
+    --ink: #11231F;  --ink2: #48605A;  --ink3: #869892;
+    --line: #DCE6E2; --bg: #EEF4F1;   --card: #FFFFFF;
+    --brand: #0D5F55; --brand2: #13806F; --accent: #FFB547;
+    --done: #138A5E; --done-soft: #DFF3E8;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    font-size: 18px; line-height: 1.55; word-break: keep-all; -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; font-size: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* 머리 띠: 체크 무늬 */
+  .hero { position: relative; overflow: hidden; color: #FFFFFF; padding: 22px 20px 70px;
+          background: linear-gradient(160deg, #0A4A43 0%, var(--brand2) 100%); }
+  .hero::after { content: ""; position: absolute; right: -30px; top: -30px; width: 220px; height: 220px; opacity: .14;
+          background-image: radial-gradient(#FFFFFF 2px, transparent 2.5px); background-size: 22px 22px; border-radius: 50%; }
+  .hero-in { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; }
+  .top { display: flex; gap: 14px; align-items: center; }
+  .logo { width: 52px; height: 52px; border-radius: 16px; background: var(--accent); color: #3A2400;
+          display: grid; place-items: center; flex: none; }
+  .logo svg { width: 30px; height: 30px; }
+  h1 { margin: 0; font-size: 25px; line-height: 1.25; letter-spacing: -0.03em; font-weight: 850; }
+  .hero p { margin: 4px 0 0; font-size: 15.5px; color: #C4E2DA; }
+  .ex { display: inline-block; margin-left: 4px; font-size: 13px; font-weight: 800; color: #3A2400;
+        background: var(--accent); border-radius: 999px; padding: 1px 9px; vertical-align: 1px; }
+  .steps { display: flex; gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; }
+  .steps li { flex: 1; font-size: 14px; font-weight: 700; color: #A7D0C6; background: rgba(255,255,255,.09);
+              border-radius: 10px; padding: 7px 8px; text-align: center; }
+  .steps li b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+                background: rgba(255,255,255,.16); font-size: 12px; margin-right: 5px; }
+  .steps li.now { background: #FFFFFF; color: var(--brand); }
+  .steps li.now b { background: var(--brand); color: #FFFFFF; }
+  .steps li.done { color: #FFFFFF; }
+
+  /* 본문 */
+  .app { position: relative; max-width: 560px; margin: -48px auto 0; padding: 0 16px 24px; }
+  .card { background: var(--card); border-radius: 24px; padding: 22px 20px;
+          box-shadow: 0 1px 0 rgba(17,35,31,.04), 0 12px 28px rgba(17,35,31,.08); }
+  .stack > * + * { margin-top: 14px; }
+  h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: -0.02em; }
+  h3 { margin: 0 0 10px; font-size: 17px; color: var(--ink2); }
+  .q { display: block; font-size: 15px; font-weight: 800; color: var(--ink2); margin: 0 0 8px; }
+  .q + .opts { margin-bottom: 18px; }
+  .opts { display: grid; gap: 8px; }
+  .opts.two { grid-template-columns: 1fr 1fr; }
+  .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 2px solid var(--line);
+         background: #FFFFFF; border-radius: 16px; padding: 12px 14px; }
+  .opt i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+  .opt b { display: block; font-size: 19px; }
+  .opt small { display: block; font-size: 14px; color: var(--ink3); font-weight: 600; }
+  .opt.on { border-color: var(--brand); background: #E6F3EF; }
+  .opt.on i { border: 6px solid var(--brand); }
+  .primary { width: 100%; margin-top: 6px; border: 0; border-radius: 18px; padding: 18px;
+             background: var(--brand); color: #FFFFFF; font-size: 21px; font-weight: 850;
+             box-shadow: 0 8px 18px rgba(13,95,85,.28); }
+  .ghost { border: 2px solid var(--line); background: #FFFFFF; border-radius: 16px; padding: 14px; font-weight: 800; }
+  .wide { width: 100%; display: block; }
+
+  /* 할 일 */
+  .head-card small { font-size: 14px; font-weight: 800; color: var(--brand2); }
+  .head-card h2 { margin: 2px 0 12px; }
+  .progress { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; }
+  .progress span { height: 12px; border-radius: 6px; background: var(--bg); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--done); transition: width .3s; }
+  .progress b { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .todo { list-style: none; margin: 0; padding: 0; }
+  .todo li + li { margin-top: 8px; }
+  .check { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; border: 2px solid var(--line);
+           background: #FFFFFF; border-radius: 16px; padding: 13px 14px; }
+  .check .box { width: 28px; height: 28px; border-radius: 9px; border: 2px solid var(--ink3); flex: none; display: grid; place-items: center; }
+  .check .box svg { width: 18px; height: 18px; opacity: 0; }
+  .check .t { font-size: 18.5px; font-weight: 700; }
+  .check[aria-checked="true"] { border-color: var(--done); background: var(--done-soft); }
+  .check[aria-checked="true"] .box { background: var(--done); border-color: var(--done); color: #FFFFFF; }
+  .check[aria-checked="true"] .box svg { opacity: 1; }
+  .check[aria-checked="true"] .t { color: var(--ink2); text-decoration: line-through; }
+  .tip { border-radius: 18px; padding: 14px 16px; background: #FFF4E0; border: 1px solid #F6D9A6; font-size: 17px; }
+  .tip b { display: block; font-size: 14px; color: #9A5B00; }
+  .done-banner { border-radius: 20px; padding: 18px; background: linear-gradient(150deg, #17945F, #0E6F47); color: #FFFFFF;
+                 font-size: 19px; font-weight: 800; display: flex; gap: 12px; align-items: center; }
+  .done-banner svg { width: 30px; height: 30px; flex: none; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .actions button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .actions svg { width: 20px; height: 20px; }
+  .why-line { margin: 12px 0 0; font-size: 15px; color: var(--ink3); }
+
+  /* 자세히 */
+  .reason-list { list-style: none; margin: 0; padding: 0; counter-reset: n; }
+  .reason-list li { counter-increment: n; position: relative; padding: 0 0 14px 42px; }
+  .reason-list li + li { padding-top: 14px; border-top: 1px solid var(--line); }
+  .reason-list li::before { content: counter(n); position: absolute; left: 0; width: 28px; height: 28px; border-radius: 9px;
+                            background: var(--bg); display: grid; place-items: center; font-weight: 900; font-size: 15px; color: var(--brand); }
+  .reason-list li + li::before { top: 14px; }
+  .reason-list b { display: block; font-size: 18.5px; }
+  .reason-list p { margin: 4px 0 0; font-size: 16.5px; color: var(--ink2); }
+  .reason-list em { display: block; margin-top: 4px; font-style: normal; font-size: 15.5px; color: #9A5B00; }
+
+  footer { max-width: 560px; margin: 0 auto; padding: 4px 22px 30px; font-size: 13.5px; color: var(--ink3); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div class="top">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 11l2 2 4-4M8.5 17h7"/></svg></span>
+      <div>
+        <h1>실습 준비 도우미</h1>
+        <p>실습 종류와 지금 때를 고르면, 챙길 것과 할 일을 알려 드려요. <span class="ex">예시 데이터</span></p>
+      </div>
+    </div>
+    <ol class="steps" aria-label="진행 단계">
+      <li id="step1"><b>1</b>질문</li>
+      <li id="step2"><b>2</b>할 일</li>
+      <li id="step3"><b>3</b>이유</li>
+    </ol>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ===== 화면 1: 질문 두 개 ===== -->
+  <section id="screenStart" class="card">
+    <h2>어떤 실습을 준비하세요?</h2>
+    <span class="q">실습 종류</span>
+    <div id="typeButtons" class="opts"></div>
+    <span class="q">지금은 언제인가요?</span>
+    <div id="whenButtons" class="opts two"></div>
+    <button id="showButton" class="primary" type="button">할 일 보기</button>
+  </section>
+
+  <!-- ===== 화면 2: 할 일 체크리스트 ===== -->
+  <section id="screenResult" class="stack" hidden>
+    <div class="card head-card">
+      <small id="resultSmall"></small>
+      <h2 id="resultTitle"></h2>
+      <div class="progress"><span><i id="progressBar"></i></span><b id="progressText">0/0</b></div>
+      <p class="why-line" id="whyLine"></p>
+    </div>
+    <div id="doneBanner" class="done-banner" hidden aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span id="doneText"></span></div>
+    <ul id="todoList" class="todo"></ul>
+    <div class="tip"><b>한 줄 안내</b><span id="tipText"></span></div>
+    <div class="actions">
+      <button id="listenButton" class="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>남은 일 듣기</button>
+      <button id="detailButton" class="ghost" type="button">왜 필요한지 보기</button>
+    </div>
+    <button id="backToStart" class="ghost wide" type="button">질문 다시 고르기</button>
+  </section>
+
+  <!-- ===== 화면 3: 할 일마다 이유와 대안 ===== -->
+  <section id="screenDetail" class="stack" hidden>
+    <div class="card">
+      <h2 id="detailTitle"></h2>
+      <ol id="reasonList" class="reason-list"></ol>
+    </div>
+    <button id="backToResult" class="ghost wide" type="button">할 일로 돌아가기</button>
+  </section>
+</div>
+<footer>준비물과 안내는 수업용 예시 데이터예요. 실제 준비물은 학과와 실습 기관의 안내를 따르세요.<br>
+판단 방식: 시나리오형. 두 질문의 답으로 미리 만든 안내 6가지 중 하나를 고른다.</footer>
+
+<script>
+// =====================================================================
+// 1. 예시 데이터: 우리 주제로 바꾸는 곳 (수업용 예시)
+// =====================================================================
+// 질문 1의 보기
+let types = [
+  { id: "ward", name: "병동 실습", hint: "병원 병동" },
+  { id: "clinic", name: "외래·검사실 실습", hint: "외래, 검사실, 치료실" },
+  { id: "community", name: "지역사회 기관 실습", hint: "복지관, 보건소 같은 기관" }
+];
+// 질문 2의 보기
+let whens = [
+  { id: "night", name: "전날 밤", hint: "미리 챙기기" },
+  { id: "morning", name: "당일 아침", hint: "나가기 전" }
+];
+// 상황별 안내: "보기1-보기2" 이름으로 찾는다. 할 일마다 이유(why)와 안 될 때의 대안(fix)
+let scenarios = {
+  "ward-night": {
+    items: [
+      { text: "실습복과 실내화를 가방에 넣기", why: "병동에서는 학교가 정한 실습복과 실내화를 입어요.", fix: "없으면 내일 아침 일찍 학과 사무실에 알려요." },
+      { text: "명찰과 학생증 챙기기", why: "병동에 들어가고 신분을 확인할 때 필요해요.", fix: "잃어버렸으면 지도 교수님께 먼저 연락해요." },
+      { text: "필기구와 작은 수첩", why: "배운 것을 바로 적어 두면 실습 일지가 쉬워져요.", fix: "휴대폰 메모를 써도 되는지는 병동 규칙을 먼저 봐요." },
+      { text: "실습 일지 양식 준비", why: "첫날 내는 양식이 있을 수 있어요.", fix: "출력이 안 되면 파일을 휴대폰에 저장해 둬요." },
+      { text: "집합 시각에 맞춰 알람 두 개", why: "첫날은 길을 헤맬 수 있어 일찍 도착하는 것이 좋아요.", fix: "같은 조 친구와 서로 깨워 주기로 해요." }
+    ],
+    tip: "환자 이름과 병원 정보는 개인 메모나 단체 대화방에 쓰지 않아요.",
+    done: "모두 챙겼어요. 푹 자고 알람에 맞춰 일어나요."
+  },
+  "ward-morning": {
+    items: [
+      { text: "아침 식사 하기", why: "실습 중에는 식사 시간이 늦어질 수 있어요.", fix: "시간이 없으면 우유나 빵처럼 간단히라도 먹어요." },
+      { text: "머리 묶기와 손톱 정리", why: "병동에서 지키는 기본 위생 규칙이에요.", fix: "머리끈을 가방에 하나 더 넣어요." },
+      { text: "명찰 달기", why: "병동에 들어가기 전에 달아야 해요.", fix: "놓고 왔으면 도착하자마자 지도 교수님께 알려요." },
+      { text: "집합 장소와 시각 다시 보기", why: "첫날은 집합 장소가 병동이 아닐 수 있어요.", fix: "조 단체 대화방 공지를 다시 확인해요." },
+      { text: "출발 시각 확인", why: "버스를 놓치면 다음 차까지 오래 걸릴 수 있어요.", fix: "늦을 것 같으면 집합 시각 전에 먼저 연락해요." }
+    ],
+    tip: "늦을 것 같으면 집합 시각 전에 지도 교수님께 먼저 연락해요.",
+    done: "준비 끝! 집합 장소에 10분 일찍 도착해요."
+  },
+  "clinic-night": {
+    items: [
+      { text: "실습복과 명찰 챙기기", why: "외래와 검사실도 정해진 복장으로 들어가요.", fix: "복장 안내가 헷갈리면 조장에게 물어봐요." },
+      { text: "병원 안내도에서 검사실 위치 보기", why: "외래와 검사실은 건물이 나뉘어 있는 경우가 많아요.", fix: "도착해서 안내 데스크에 물어봐요." },
+      { text: "실습 일지와 필기구", why: "검사 순서와 배운 점을 바로 적어 둬요.", fix: "양식이 없으면 수첩에 먼저 적어요." },
+      { text: "개인 물품 줄이기", why: "탈의실이나 사물함이 작은 경우가 많아요.", fix: "귀중품은 집에 두고 와요." },
+      { text: "알람 맞추기", why: "외래는 아침 일찍 시작해요.", fix: "알람을 두 개 맞춰요." }
+    ],
+    tip: "검사 결과나 환자 화면은 사진으로 찍지 않아요.",
+    done: "모두 챙겼어요. 내일은 안내도를 보고 집합 장소로 가요."
+  },
+  "clinic-morning": {
+    items: [
+      { text: "아침 식사 하기", why: "서서 보는 시간이 길어 힘이 들어요.", fix: "간단히라도 먹어요." },
+      { text: "명찰 달기", why: "검사실 출입 때 확인해요.", fix: "놓고 왔으면 바로 알려요." },
+      { text: "집합 장소 확인", why: "외래 접수처와 검사실은 입구가 다를 수 있어요.", fix: "단체 대화방 공지를 다시 봐요." },
+      { text: "출발 시각 확인", why: "외래는 시작 시각이 정해져 있어요.", fix: "늦을 것 같으면 먼저 연락해요." },
+      { text: "휴대폰 무음으로 바꾸기", why: "검사실과 진료실에서는 소리가 나면 안 돼요.", fix: "들어가기 전에 다시 확인해요." }
+    ],
+    tip: "검사실에 들어가기 전에 휴대폰을 무음으로 바꿔요.",
+    done: "준비 끝! 휴대폰은 무음, 명찰은 가슴에."
+  },
+  "community-night": {
+    items: [
+      { text: "단정한 복장 준비", why: "기관마다 복장 안내가 있어요. 실습복이 아닐 수 있어요.", fix: "모르면 기관 안내문이나 조장에게 확인해요." },
+      { text: "명찰과 학생증 챙기기", why: "기관에 들어갈 때 신분을 확인해요.", fix: "없으면 학과 사무실에 먼저 알려요." },
+      { text: "기관 주소와 가는 버스 확인", why: "처음 가는 곳은 길을 헤매기 쉬워요.", fix: "같은 기관에 가는 친구와 함께 출발해요." },
+      { text: "활동 계획서 준비", why: "첫날 기관 담당자와 계획을 맞춰 봐요.", fix: "출력이 안 되면 파일을 휴대폰에 저장해 둬요." },
+      { text: "이용자와 할 활동 준비물", why: "어르신이나 아동과 하는 활동은 준비물이 필요해요.", fix: "기관에 있는 물품을 쓸 수 있는지 먼저 물어봐요." }
+    ],
+    tip: "이용자 이름과 연락처는 개인 메모에 적지 않아요.",
+    done: "모두 챙겼어요. 기관 대표 번호를 저장해 두고 출발해요."
+  },
+  "community-morning": {
+    items: [
+      { text: "아침 식사 하기", why: "활동하며 많이 움직여요.", fix: "간단히라도 먹어요." },
+      { text: "명찰 달기", why: "이용자가 누구인지 알아볼 수 있어요.", fix: "놓고 왔으면 담당자에게 알려요." },
+      { text: "출발 시각 확인", why: "기관까지 버스가 자주 오지 않을 수 있어요.", fix: "늦을 것 같으면 기관 대표 번호로 먼저 연락해요." },
+      { text: "활동 준비물 마지막 확인", why: "오늘 할 활동에 필요한 것을 빠뜨리기 쉬워요.", fix: "빠뜨렸으면 기관에 있는 물품을 물어봐요." },
+      { text: "천천히 또렷하게 인사하기", why: "처음 만나는 이용자에게 좋은 첫인상을 줘요.", fix: "이름표를 보여 주며 인사해요." }
+    ],
+    tip: "처음 만나는 이용자에게는 천천히, 또렷하게 인사해요.",
+    done: "준비 끝! 밝게 인사하며 시작해요."
+  }
+};
+
+// =====================================================================
+// 2. 지금 상태
+// =====================================================================
+let typeId = "ward";        // 질문 1의 답
+let whenId = "night";       // 질문 2의 답
+let checked = [];           // 할 일마다 챙겼는지(true/false)
+
+// 그림(SVG)
+let checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+// id로 보기 찾기
+function findById(list, id) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === id) { return list[i]; }
+  }
+  return list[0];
+}
+
+// =====================================================================
+// 3. 판단하기 (AI 판단 흉내 내기: 시나리오형)
+// =====================================================================
+// 두 답을 이어 붙인 이름으로 미리 만든 안내를 고른다
+function pickScenario() {
+  let key = typeId + "-" + whenId;     // 예: "ward-night"
+  return scenarios[key];
+}
+
+// =====================================================================
+// 4. 화면 그리기
+// =====================================================================
+function showScreen(number) {
+  document.getElementById("screenStart").hidden = (number !== 1);
+  document.getElementById("screenResult").hidden = (number !== 2);
+  document.getElementById("screenDetail").hidden = (number !== 3);
+  for (let i = 1; i <= 3; i++) {
+    let item = document.getElementById("step" + i);
+    if (i === number) { item.className = "now"; }
+    else if (i < number) { item.className = "done"; }
+    else { item.className = ""; }
+  }
+  window.scrollTo(0, 0);
+}
+
+// 화면 1: 보기 버튼 만들기(list의 보기마다 버튼 하나)
+function drawOptions(boxId, list, pickedId, onPick) {
+  let box = document.getElementById(boxId);
+  box.innerHTML = "";
+  for (let i = 0; i < list.length; i++) {
+    let b = document.createElement("button");
+    b.type = "button";
+    b.className = list[i].id === pickedId ? "opt on" : "opt";
+    b.setAttribute("aria-pressed", list[i].id === pickedId ? "true" : "false");
+    b.setAttribute("data-id", list[i].id);
+    b.innerHTML = "<i></i><span><b>" + list[i].name + "</b><small>" + list[i].hint + "</small></span>";
+    b.addEventListener("click", function () { onPick(this.getAttribute("data-id")); });
+    box.appendChild(b);
+  }
+}
+function drawStart() {
+  drawOptions("typeButtons", types, typeId, function (id) { typeId = id; drawStart(); });
+  drawOptions("whenButtons", whens, whenId, function (id) { whenId = id; drawStart(); });
+}
+
+// 화면 2: 할 일 체크리스트
+function drawResult() {
+  let s = pickScenario();
+  let type = findById(types, typeId);
+  let when = findById(whens, whenId);
+  document.getElementById("resultSmall").textContent = type.name + " · " + when.name;
+  document.getElementById("resultTitle").textContent = "할 일 " + s.items.length + "가지";
+  document.getElementById("tipText").textContent = s.tip;
+  document.getElementById("whyLine").textContent = "두 답에 맞춰 미리 만든 안내 6가지 중 하나를 골랐어요. 할 일을 누르면 챙긴 것으로 표시돼요.";
+  let list = document.getElementById("todoList");
+  list.innerHTML = "";
+  for (let i = 0; i < s.items.length; i++) {
+    let li = document.createElement("li");
+    li.innerHTML = '<button class="check" type="button" role="checkbox" aria-checked="' + (checked[i] ? "true" : "false") +
+      '" data-index="' + i + '"><span class="box">' + checkIcon + '</span><span class="t">' + s.items[i].text + "</span></button>";
+    list.appendChild(li);
+  }
+  // 할 일을 누르면 챙김/안 챙김을 바꾼다
+  let buttons = list.querySelectorAll(".check");
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener("click", function () {
+      let index = Number(this.getAttribute("data-index"));
+      checked[index] = !checked[index];
+      this.setAttribute("aria-checked", checked[index] ? "true" : "false");
+      drawProgress();
+    });
+  }
+  drawProgress();
+}
+
+// 챙긴 개수와 '모두 챙겼어요' 표시
+function drawProgress() {
+  let s = pickScenario();
+  let count = 0;
+  for (let i = 0; i < s.items.length; i++) {
+    if (checked[i]) { count = count + 1; }
+  }
+  document.getElementById("progressText").textContent = count + "/" + s.items.length;
+  document.getElementById("progressBar").style.width = (count / s.items.length * 100) + "%";
+  let banner = document.getElementById("doneBanner");
+  banner.hidden = (count < s.items.length);
+  document.getElementById("doneText").textContent = s.done;
+}
+
+// 화면 3: 할 일마다 이유와 대안
+function drawDetail() {
+  let s = pickScenario();
+  document.getElementById("detailTitle").textContent = findById(types, typeId).name + " · " + findById(whens, whenId).name + "에 할 일의 이유";
+  let list = document.getElementById("reasonList");
+  list.innerHTML = "";
+  for (let i = 0; i < s.items.length; i++) {
+    let li = document.createElement("li");
+    li.innerHTML = "<b>" + s.items[i].text + "</b><p>" + s.items[i].why + "</p><em>안 될 때: " + s.items[i].fix + "</em>";
+    list.appendChild(li);
+  }
+}
+
+// 아직 챙기지 않은 일을 소리로 읽는다
+function speakLeft() {
+  let s = pickScenario();
+  let left = [];
+  for (let i = 0; i < s.items.length; i++) {
+    if (!checked[i]) { left.push(s.items[i].text); }
+  }
+  let text = left.length === 0 ? s.done : "아직 챙기지 않은 일은 " + left.length + "가지예요. " + left.join(". ") + ".";
+  if (!("speechSynthesis" in window)) { alert("이 브라우저는 소리로 읽기를 지원하지 않아요."); return; }
+  let voice = new SpeechSynthesisUtterance(text);
+  voice.lang = "ko-KR";
+  voice.rate = 0.95;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(voice);
+}
+
+// =====================================================================
+// 5. 버튼 연결
+// =====================================================================
+document.getElementById("showButton").addEventListener("click", function () {
+  checked = [];                 // 새 상황이면 체크를 비운다
+  drawResult();
+  showScreen(2);
+});
+document.getElementById("listenButton").addEventListener("click", speakLeft);
+document.getElementById("detailButton").addEventListener("click", function () { drawDetail(); showScreen(3); });
+document.getElementById("backToStart").addEventListener("click", function () { showScreen(1); });
+document.getElementById("backToResult").addEventListener("click", function () { showScreen(2); });
+
+// =====================================================================
+// 6. 처음 열 때
+// =====================================================================
+let params = new URLSearchParams(location.search);     // 주소의 ?type=ward&when=night 같은 값
+if (params.get("type")) { typeId = params.get("type"); }
+if (params.get("when")) { whenId = params.get("when"); }
+drawStart();
+showScreen(1);
+</script>
+</body>
+</html>

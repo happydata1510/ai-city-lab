@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<!--
+  AI CITY LAB 만들기 틀 1: 규칙형 「통학버스 놓침 방지 알림」
+  - 사용자가 알고 싶은 것: "지금 나가면 되나?"
+  - 판단 방식(규칙형): 여유 시간 = 다음 버스 시각 − 지금 시각 − 걷는 시간
+      여유 10분 이상이면 '여유', 3~9분이면 '서두름', 3분보다 적으면 '다음 차'
+  - 화면 3개: ① 정류장·걷는 시간 → ② 판단 결과 → ③ 오늘 남은 시간표와 대안
+  - 우리 주제로 바꿀 곳: 아래 <script>의 "1. 예시 데이터"와 "2. 판단 기준"
+  - 시연할 때: 주소 끝에 ?time=08:32 를 붙이면 그 시각으로 판단한다.
+  - 정류장, 시간표, 대안은 모두 가상으로 만든 예시 데이터다.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>통학버스 놓침 방지 알림</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  /* ===== 꾸미기(CSS): 색은 여기 한곳에서 바꾼다 ===== */
+  :root {
+    --ink: #12202E;  --ink2: #4A5867;  --ink3: #8A95A1;
+    --line: #DDE3E9; --bg: #EEF2F5;   --card: #FFFFFF;
+    --brand: #0C3E5E; --brand2: #15648F; --accent: #F6BE34;
+    --relax: #13855A; --relax-soft: #E1F3E9;   /* 여유 */
+    --hurry: #CC6216; --hurry-soft: #FDEBDA;   /* 서두름 */
+    --next:  #C3353F; --next-soft:  #FBE3E5;   /* 다음 차 */
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    font-size: 18px; line-height: 1.55; word-break: keep-all; -webkit-font-smoothing: antialiased;
+  }
+  button, select, input { font-family: inherit; font-size: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* 머리 띠: 도로와 가운데 노란 점선 */
+  .hero { position: relative; overflow: hidden; color: #FFFFFF; padding: 22px 20px 70px;
+          background: linear-gradient(165deg, #0A3350 0%, #12557D 100%); }
+  .hero::after { content: ""; position: absolute; left: -10%; right: -10%; bottom: 26px; height: 4px;
+          background: repeating-linear-gradient(90deg, var(--accent) 0 34px, transparent 34px 60px); opacity: .55; }
+  .hero-in { position: relative; z-index: 1; max-width: 560px; margin: 0 auto; }
+  .top { display: flex; gap: 14px; align-items: center; }
+  .logo { width: 52px; height: 52px; border-radius: 16px; background: var(--accent); color: #2B2104;
+          display: grid; place-items: center; flex: none; }
+  .logo svg { width: 30px; height: 30px; }
+  h1 { margin: 0; font-size: 25px; line-height: 1.25; letter-spacing: -0.03em; font-weight: 850; }
+  .hero p { margin: 4px 0 0; font-size: 15.5px; color: #C7D8E6; }
+  .ex { display: inline-block; margin-left: 4px; font-size: 13px; font-weight: 800; color: #2B2104;
+        background: var(--accent); border-radius: 999px; padding: 1px 9px; vertical-align: 1px; }
+  .steps { display: flex; gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; }
+  .steps li { flex: 1; font-size: 14px; font-weight: 700; color: #A9C2D6; background: rgba(255,255,255,.08);
+              border-radius: 10px; padding: 7px 8px; text-align: center; }
+  .steps li b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+                background: rgba(255,255,255,.16); font-size: 12px; margin-right: 5px; }
+  .steps li.now { background: #FFFFFF; color: var(--brand); }
+  .steps li.now b { background: var(--brand); color: #FFFFFF; }
+  .steps li.done { color: #FFFFFF; }
+
+  /* 본문 */
+  .app { position: relative; max-width: 560px; margin: -48px auto 0; padding: 0 16px 24px; }
+  .card { background: var(--card); border-radius: 24px; padding: 22px 20px;
+          box-shadow: 0 1px 0 rgba(18,32,46,.04), 0 12px 28px rgba(18,32,46,.08); }
+  .card + .card, .verdict + .card, .card + .actions, .actions + .wide, .card + .wide { margin-top: 14px; }
+  h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: -0.02em; }
+  h3 { margin: 0 0 10px; font-size: 17px; color: var(--ink2); }
+  .label { display: block; font-size: 15px; font-weight: 800; color: var(--ink2); margin: 18px 0 8px; }
+  select { width: 100%; font-size: 19px; font-weight: 700; padding: 14px 16px; border: 2px solid var(--line);
+           border-radius: 16px; background: #FFFFFF; }
+  .count { display: flex; align-items: center; justify-content: space-between; background: var(--bg);
+           border-radius: 16px; padding: 6px; }
+  .count button { width: 56px; height: 52px; border: 0; border-radius: 12px; background: #FFFFFF;
+                  font-size: 28px; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .count output { font-size: 28px; font-weight: 850; letter-spacing: -0.02em; }
+  .clock { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px;
+           border: 2px dashed var(--line); border-radius: 16px; }
+  .clock span { display: block; font-size: 14px; font-weight: 800; color: var(--ink2); }
+  .clock b { display: block; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .clock em { font-style: normal; font-size: 13px; font-weight: 800; color: #2B2104; background: var(--accent);
+              border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 4px; }
+  .clock .link { margin-left: auto; flex: none; border: 0; background: var(--bg); border-radius: 12px; padding: 9px 12px;
+                 color: var(--brand2); font-weight: 800; font-size: 15px; }
+  .time-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .time-box input { flex: 1; font-size: 20px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; }
+  .time-box button { border: 0; border-radius: 12px; padding: 12px 14px; background: var(--bg); font-weight: 800; font-size: 15px; }
+  .primary { width: 100%; margin-top: 22px; border: 0; border-radius: 18px; padding: 18px;
+             background: var(--brand); color: #FFFFFF; font-size: 21px; font-weight: 850; letter-spacing: -0.01em;
+             box-shadow: 0 8px 18px rgba(12,62,94,.28); }
+  .ghost { border: 2px solid var(--line); background: #FFFFFF; border-radius: 16px; padding: 14px; font-weight: 800; }
+  .wide { width: 100%; display: block; }
+
+  /* 판단 결과 */
+  .verdict { border-radius: 26px; padding: 24px 22px 20px; color: #FFFFFF; position: relative; overflow: hidden;
+             box-shadow: 0 14px 30px rgba(18,32,46,.16); }
+  .verdict.relax { background: linear-gradient(150deg, #179566, #0F6E49); }
+  .verdict.hurry { background: linear-gradient(150deg, #E07A22, #B65312); }
+  .verdict.next, .verdict.end { background: linear-gradient(150deg, #D4464F, #A92A33); }
+  .v-top { display: flex; align-items: center; gap: 12px; }
+  .v-icon { width: 46px; height: 46px; border-radius: 14px; background: rgba(255,255,255,.18); display: grid; place-items: center; flex: none; }
+  .v-icon svg { width: 26px; height: 26px; }
+  .v-label { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -0.03em; }
+  .v-msg { margin: 12px 0 0; font-size: 20px; font-weight: 700; line-height: 1.45; }
+  .v-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 18px; }
+  .v-nums div { background: rgba(255,255,255,.14); border-radius: 14px; padding: 9px 10px; }
+  .v-nums small { display: block; font-size: 13px; font-weight: 700; opacity: .85; }
+  .v-nums b { font-size: 22px; font-variant-numeric: tabular-nums; }
+
+  .rule ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .rule li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; color: var(--ink3); font-size: 16.5px; }
+  .rule li i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .rule li[data-kind="relax"] i { background: var(--relax); }
+  .rule li[data-kind="hurry"] i { background: var(--hurry); }
+  .rule li[data-kind="next"] i { background: var(--next); }
+  .rule li.on { color: var(--ink); font-weight: 800; background: var(--bg); }
+  .rule .formula { margin: 10px 0 0; font-size: 14.5px; color: var(--ink2); }
+
+  .bus-list { list-style: none; margin: 0; padding: 0; }
+  .bus-list li { display: grid; grid-template-columns: 82px 1fr auto; align-items: center; gap: 10px;
+                 padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .bus-list li:last-child { border-bottom: 0; }
+  .bus-list b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .bus-list span { color: var(--ink2); font-size: 16px; }
+  .tag { font-size: 14px; font-weight: 800; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .tag.ok { color: var(--relax); background: var(--relax-soft); }
+  .tag.tight { color: var(--next); background: var(--next-soft); }
+  .bus-list li.pick { background: var(--bg); border-radius: 12px; border-bottom-color: transparent; padding-left: 10px; padding-right: 10px; }
+
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .actions button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .actions svg { width: 20px; height: 20px; }
+
+  /* 자세히 */
+  .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .timeline li { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; padding: 8px 12px;
+                 border-radius: 12px; background: var(--bg); color: var(--ink2); }
+  .timeline li.past { color: var(--ink3); background: transparent; text-decoration: line-through; font-weight: 600; }
+  .timeline li.pick { background: var(--brand); color: #FFFFFF; }
+  .leave { margin: 14px 0 0; font-size: 17px; }
+  .backup { margin: 0; padding-left: 20px; }
+  .backup li + li { margin-top: 6px; }
+
+  footer { max-width: 560px; margin: 0 auto; padding: 4px 22px 30px; font-size: 13.5px; color: var(--ink3); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div class="top">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M4 11h16M8 21v-3M16 21v-3"/><circle cx="8" cy="14.5" r=".6" fill="currentColor"/><circle cx="16" cy="14.5" r=".6" fill="currentColor"/></svg></span>
+      <div>
+        <h1>통학버스 놓침 방지 알림</h1>
+        <p>1시간에 1대 오는 통학버스, 지금 나가면 탈 수 있는지 알려 드려요. <span class="ex">예시 데이터</span></p>
+      </div>
+    </div>
+    <ol class="steps" aria-label="진행 단계">
+      <li id="step1"><b>1</b>정류장</li>
+      <li id="step2"><b>2</b>판단</li>
+      <li id="step3"><b>3</b>시간표</li>
+    </ol>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ===== 화면 1: 정류장과 걷는 시간 ===== -->
+  <section id="screenStart" class="card">
+    <h2>어느 정류장에서 타세요?</h2>
+    <select id="stopSelect" aria-label="정류장"></select>
+    <span class="label">정류장까지 걸어서</span>
+    <div class="count">
+      <button id="walkMinus" type="button" aria-label="1분 줄이기">−</button>
+      <output id="walkText">7분</output>
+      <button id="walkPlus" type="button" aria-label="1분 늘리기">+</button>
+    </div>
+    <div class="clock">
+      <div><span>지금 시각</span><b id="nowText">--:--</b></div>
+      <button id="clockToggle" class="link" type="button">시각 바꿔 보기</button>
+    </div>
+    <div id="timeBox" class="time-box" hidden>
+      <input id="timeInput" type="time" value="08:32" aria-label="시연할 시각">
+      <button id="clockReset" type="button">지금 시각으로</button>
+    </div>
+    <button id="checkButton" class="primary" type="button">지금 나가야 하나요?</button>
+  </section>
+
+  <!-- ===== 화면 2: 판단 결과 ===== -->
+  <section id="screenResult" hidden>
+    <div id="verdict" class="verdict relax" aria-live="polite">
+      <div class="v-top"><span id="verdictIcon" class="v-icon"></span><p id="verdictLabel" class="v-label">여유</p></div>
+      <p id="verdictMessage" class="v-msg"></p>
+      <div class="v-nums">
+        <div><small>다음 버스</small><b id="busText">--:--</b></div>
+        <div><small>걷는 시간</small><b id="walkNum">-</b></div>
+        <div><small>남는 여유</small><b id="spareText">-</b></div>
+      </div>
+    </div>
+    <div class="card rule">
+      <h3>판단 기준</h3>
+      <ul>
+        <li data-kind="relax"><i></i><span>여유가 <b id="relaxText">10</b>분 이상이면 <b>여유</b></span></li>
+        <li data-kind="hurry"><i></i><span><b id="hurryText">3</b>분 이상이면 <b>서두름</b></span></li>
+        <li data-kind="next"><i></i><span>그보다 적으면 <b>다음 차</b></span></li>
+      </ul>
+      <p class="formula">여유 = 버스 시각 − 지금 시각 − 걷는 시간</p>
+    </div>
+    <div class="card">
+      <h3>다음 버스</h3>
+      <ol id="busList" class="bus-list"></ol>
+    </div>
+    <div class="actions">
+      <button id="listenButton" class="ghost" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>듣기</button>
+      <button id="detailButton" class="ghost" type="button">오늘 시간표 보기</button>
+    </div>
+    <button id="backToStart" class="ghost wide" type="button">정류장·걷는 시간 다시 고르기</button>
+  </section>
+
+  <!-- ===== 화면 3: 오늘 남은 시간표와 대안 ===== -->
+  <section id="screenDetail" hidden>
+    <div class="card">
+      <h2 id="detailTitle">오늘 통학버스</h2>
+      <ol id="timeline" class="timeline"></ol>
+      <p id="leaveText" class="leave"></p>
+    </div>
+    <div class="card">
+      <h3>놓치면 이렇게</h3>
+      <ul id="backupList" class="backup"></ul>
+    </div>
+    <button id="backToResult" class="ghost wide" type="button">판단 결과로 돌아가기</button>
+  </section>
+</div>
+<footer>정류장, 시간표, 대안은 실제가 아닌 예시 데이터예요. 실제 시간표는 학교 공지를 확인하세요.<br>
+판단 방식: 규칙형. 정해 둔 기준 숫자로 '여유 / 서두름 / 다음 차'를 고른다.</footer>
+
+<script>
+// =====================================================================
+// 1. 예시 데이터: 우리 주제로 바꾸는 곳 (모두 가상의 값)
+// =====================================================================
+let stops = [
+  {
+    id: "dorm",                                    // 정류장을 구별하는 이름(영문)
+    name: "기숙사 앞",                              // 화면에 보이는 이름
+    times: ["07:40", "08:45", "09:50", "11:00", "13:10", "15:20", "17:30", "18:40"],  // 하루 통학버스 시각
+    backup: ["다음 통학버스를 기다린다", "시내버스: 기숙사 입구 정류장에서 20분마다 와요(예시)", "택시: 학교까지 약 8분 걸려요(예시)"]
+  },
+  {
+    id: "terminal",
+    name: "시내 터미널",
+    times: ["07:20", "08:20", "09:30", "12:00", "14:30", "17:00"],
+    backup: ["다음 통학버스를 기다린다", "시내버스: 터미널에서 학교 방향 버스가 30분마다 와요(예시)", "같은 방향 친구와 택시를 나눠 탄다(예시)"]
+  },
+  {
+    id: "village",
+    name: "햇살마을 정류장",
+    times: ["07:05", "08:10", "12:40", "17:50"],
+    backup: ["다음 통학버스까지 오래 걸려요", "마을버스: 1시간에 1대, 학교 앞까지 가요(예시)", "급하면 학과 사무실에 늦는다고 먼저 알린다"]
+  }
+];
+
+// =====================================================================
+// 2. 판단 기준: 기준 숫자를 바꾸는 곳 (전공과 경험으로 정한다)
+// =====================================================================
+let RELAX_MIN = 10;  // 여유가 10분 이상이면 '여유'
+let HURRY_MIN = 3;   // 3분 이상이면 '서두름', 3분보다 적으면 '다음 차'
+
+// =====================================================================
+// 3. 지금 상태
+// =====================================================================
+let walkMinutes = 7;     // 정류장까지 걷는 시간(분)
+let fixedTime = null;    // 시연용 시각("08:32"). null이면 실제 시각을 쓴다
+let lastResult = null;   // 마지막으로 판단한 결과
+
+// 그림(SVG): 판단 결과에 붙는 그림
+let icons = {
+  relax: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  hurry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="1.8"/><path d="M9 21l2.5-6 3 2.5V22M7 12l3-3.5 4 1 2.5 3.5M4 9h3"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+};
+
+// "08:45" 같은 시각을 하루의 분(525)으로 바꾼다
+function toMinutes(text) {
+  let parts = text.split(":");                       // "08" 과 "45" 로 나눈다
+  return Number(parts[0]) * 60 + Number(parts[1]);   // 시간 × 60 + 분
+}
+
+// 하루의 분(525)을 "08:45" 같은 시각으로 바꾼다
+function toClock(minutes) {
+  let h = Math.floor(minutes / 60) % 24;             // 시간
+  let m = minutes % 60;                              // 분
+  return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+}
+
+// 지금 시각(하루의 분)
+function nowMinutes() {
+  if (fixedTime) { return toMinutes(fixedTime); }    // 시연용 시각이 있으면 그 시각
+  let d = new Date();                                // 없으면 실제 시각
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+// 고른 정류장의 데이터
+function currentStop() {
+  let id = document.getElementById("stopSelect").value;
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i].id === id) { return stops[i]; }
+  }
+  return stops[0];
+}
+
+// =====================================================================
+// 4. 판단하기 (AI 판단 흉내 내기: 규칙형)
+// =====================================================================
+// 여유(분)를 보고 세 가지 중 하나를 고른다
+function judge(spare) {
+  if (spare >= RELAX_MIN) { return "relax"; }   // 여유
+  if (spare >= HURRY_MIN) { return "hurry"; }   // 서두름
+  return "next";                                // 다음 차
+}
+
+// 지금 시각, 시간표, 걷는 시간으로 판단 결과를 만든다
+function decide() {
+  let stop = currentStop();
+  let now = nowMinutes();
+  let upcoming = [];                                  // 아직 오지 않은 버스 시각들
+  for (let i = 0; i < stop.times.length; i++) {
+    let t = toMinutes(stop.times[i]);
+    if (t >= now) { upcoming.push(t); }
+  }
+  if (upcoming.length === 0) {                        // 오늘 버스가 끝났을 때
+    return { kind: "end", stop: stop, now: now, upcoming: upcoming, target: null };
+  }
+  let bus = upcoming[0];                              // 바로 다음 버스
+  let spare = bus - now - walkMinutes;                // 여유 = 버스 시각 − 지금 − 걷는 시간
+  let kind = judge(spare);
+  let target = bus;                                   // 타기로 한 버스
+  if (kind === "next") {
+    target = upcoming.length > 1 ? upcoming[1] : null; // 다음 차(없으면 null)
+  }
+  return { kind: kind, stop: stop, now: now, bus: bus, spare: spare, target: target, upcoming: upcoming };
+}
+
+// 판단 결과를 사람이 읽는 문장으로 만든다
+function messageFor(r) {
+  if (r.kind === "end") {
+    return { label: "운행 끝", text: "오늘 " + r.stop.name + " 통학버스는 끝났어요. 아래 대안을 보세요." };
+  }
+  if (r.kind === "relax") {
+    return { label: "여유", text: "여유 있어요. 늦어도 " + toClock(r.bus - walkMinutes) + "에는 나가세요." };
+  }
+  if (r.kind === "hurry") {
+    return { label: "서두름", text: "지금 나가세요. 정류장에 " + r.spare + "분 일찍 도착해요." };
+  }
+  if (r.target === null) {
+    return { label: "다음 차", text: "이번 " + toClock(r.bus) + " 차가 오늘 마지막인데 빠듯해요. 대안을 함께 보세요." };
+  }
+  return { label: "다음 차", text: "이번 " + toClock(r.bus) + " 차는 놓칠 수 있어요. 다음 차 " + toClock(r.target) + "(" + (r.target - r.now) + "분 뒤)을 타세요." };
+}
+
+// =====================================================================
+// 5. 화면 그리기
+// =====================================================================
+function showScreen(number) {
+  document.getElementById("screenStart").hidden = (number !== 1);
+  document.getElementById("screenResult").hidden = (number !== 2);
+  document.getElementById("screenDetail").hidden = (number !== 3);
+  for (let i = 1; i <= 3; i++) {                     // 단계 표시 세 칸
+    let item = document.getElementById("step" + i);
+    if (i === number) { item.className = "now"; }
+    else if (i < number) { item.className = "done"; }
+    else { item.className = ""; }
+  }
+  window.scrollTo(0, 0);
+}
+
+// 화면 1의 정류장 목록을 만든다
+function fillStops() {
+  let select = document.getElementById("stopSelect");
+  for (let i = 0; i < stops.length; i++) {
+    let option = document.createElement("option");
+    option.value = stops[i].id;
+    option.textContent = stops[i].name;
+    select.appendChild(option);
+  }
+}
+
+// 화면 1의 지금 시각과 걷는 시간을 다시 쓴다
+function drawStart() {
+  document.getElementById("nowText").innerHTML = toClock(nowMinutes()) + (fixedTime ? "<em>시연</em>" : "");
+  document.getElementById("walkText").textContent = walkMinutes + "분";
+}
+
+// 화면 2: 판단 결과
+function drawResult(r) {
+  let msg = messageFor(r);
+  let box = document.getElementById("verdict");
+  box.className = "verdict " + r.kind;
+  document.getElementById("verdictIcon").innerHTML = icons[r.kind === "end" ? "next" : r.kind];
+  document.getElementById("verdictLabel").textContent = msg.label;
+  document.getElementById("verdictMessage").textContent = msg.text;
+  document.getElementById("busText").textContent = r.kind === "end" ? "없음" : toClock(r.bus);
+  document.getElementById("walkNum").textContent = walkMinutes + "분";
+  document.getElementById("spareText").textContent = r.kind === "end" ? "-" : r.spare + "분";
+  document.getElementById("relaxText").textContent = RELAX_MIN;
+  document.getElementById("hurryText").textContent = HURRY_MIN;
+
+  // 판단 기준 중 이번에 쓴 줄을 진하게
+  let rules = document.querySelectorAll(".rule li");
+  for (let i = 0; i < rules.length; i++) {
+    rules[i].className = (rules[i].getAttribute("data-kind") === r.kind) ? "on" : "";
+  }
+
+  // 다음 버스 3대
+  let list = document.getElementById("busList");
+  list.innerHTML = "";
+  if (r.upcoming.length === 0) {
+    list.innerHTML = "<li><b>-</b><span>오늘 남은 통학버스가 없어요</span><span></span></li>";
+  }
+  for (let i = 0; i < r.upcoming.length && i < 3; i++) {
+    let t = r.upcoming[i];
+    let canTake = judge(t - r.now - walkMinutes) !== "next";   // 걸어가도 탈 수 있는가
+    let li = document.createElement("li");
+    if (t === r.target) { li.className = "pick"; }
+    li.innerHTML = "<b>" + toClock(t) + "</b><span>" + (t - r.now) + "분 뒤</span>" +
+      '<span class="tag ' + (canTake ? "ok" : "tight") + '">' + (canTake ? "탈 수 있어요" : "빠듯해요") + "</span>";
+    list.appendChild(li);
+  }
+}
+
+// 화면 3: 오늘 시간표와 대안
+function drawDetail(r) {
+  document.getElementById("detailTitle").textContent = r.stop.name + " · 오늘 통학버스";
+  let line = document.getElementById("timeline");
+  line.innerHTML = "";
+  for (let i = 0; i < r.stop.times.length; i++) {
+    let t = toMinutes(r.stop.times[i]);
+    let li = document.createElement("li");
+    li.textContent = r.stop.times[i];
+    if (t < r.now) { li.className = "past"; }          // 이미 지난 버스
+    if (t === r.target) { li.className = "pick"; }     // 타기로 한 버스
+    line.appendChild(li);
+  }
+  let leave = document.getElementById("leaveText");
+  if (r.target === null) { leave.textContent = "오늘은 통학버스로 갈 수 없어요. 아래 대안을 보세요."; }
+  else { leave.innerHTML = "<b>" + toClock(r.target) + "</b> 버스를 타려면 늦어도 <b>" + toClock(r.target - walkMinutes) + "</b>에 나가세요."; }
+  let backup = document.getElementById("backupList");
+  backup.innerHTML = "";
+  for (let i = 0; i < r.stop.backup.length; i++) {
+    let li = document.createElement("li");
+    li.textContent = r.stop.backup[i];
+    backup.appendChild(li);
+  }
+}
+
+// 판단 결과를 소리로 읽는다
+function speak(text) {
+  if (!("speechSynthesis" in window)) { alert("이 브라우저는 소리로 읽기를 지원하지 않아요."); return; }
+  let voice = new SpeechSynthesisUtterance(text);
+  voice.lang = "ko-KR";
+  voice.rate = 0.95;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(voice);
+}
+
+// =====================================================================
+// 6. 버튼 연결
+// =====================================================================
+document.getElementById("walkMinus").addEventListener("click", function () {
+  if (walkMinutes > 1) { walkMinutes = walkMinutes - 1; }
+  drawStart();
+});
+document.getElementById("walkPlus").addEventListener("click", function () {
+  if (walkMinutes < 30) { walkMinutes = walkMinutes + 1; }
+  drawStart();
+});
+document.getElementById("clockToggle").addEventListener("click", function () {
+  let box = document.getElementById("timeBox");
+  box.hidden = !box.hidden;
+  if (!box.hidden) { fixedTime = document.getElementById("timeInput").value; drawStart(); }
+});
+document.getElementById("timeInput").addEventListener("input", function () {
+  fixedTime = this.value;
+  drawStart();
+});
+document.getElementById("clockReset").addEventListener("click", function () {
+  fixedTime = null;
+  document.getElementById("timeBox").hidden = true;
+  drawStart();
+});
+document.getElementById("checkButton").addEventListener("click", function () {
+  lastResult = decide();
+  drawResult(lastResult);
+  showScreen(2);
+});
+document.getElementById("listenButton").addEventListener("click", function () {
+  let msg = messageFor(lastResult);
+  speak(msg.label + ". " + msg.text);
+});
+document.getElementById("detailButton").addEventListener("click", function () {
+  drawDetail(lastResult);
+  showScreen(3);
+});
+document.getElementById("backToStart").addEventListener("click", function () { showScreen(1); });
+document.getElementById("backToResult").addEventListener("click", function () { showScreen(2); });
+
+// =====================================================================
+// 7. 처음 열 때
+// =====================================================================
+fillStops();
+let params = new URLSearchParams(location.search);       // 주소의 ?time=08:32 같은 값
+if (params.get("time")) {
+  fixedTime = params.get("time");
+  document.getElementById("timeInput").value = fixedTime;
+  document.getElementById("timeBox").hidden = false;
+}
+drawStart();
+setInterval(drawStart, 30000);                           // 30초마다 지금 시각을 다시 쓴다
+showScreen(1);
+</script>
+</body>
+</html>
